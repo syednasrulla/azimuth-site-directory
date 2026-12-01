@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   keep-alive:
@@ -36,3 +36,34 @@ jobs:
             > /dev/null
 
           echo "Supabase keep-alive successful."
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Prevent repository inactivity
+        run: |
+          set -euo pipefail
+
+          LAST_COMMIT=$(git log -1 --format=%ct)
+          NOW=$(date +%s)
+          DAYS=$(( (NOW - LAST_COMMIT) / 86400 ))
+
+          echo "Days since last commit: $DAYS"
+
+          if [ "$DAYS" -ge 45 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            mkdir -p .github
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/keep-alive.txt
+
+            git add .github/keep-alive.txt
+            git commit -m "chore: automated repository maintenance"
+            git push origin main
+
+            echo "Repository maintenance commit created."
+          else
+            echo "Repository is active. No maintenance needed."
+          fi
