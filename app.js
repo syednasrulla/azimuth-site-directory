@@ -643,7 +643,7 @@ function showCoordinateAnchor(){
 }
 function textCoordinate(tag,value){const el=document.createElement(tag);el.textContent=value;return el;}
 function selectCoordinates(coords){
-  endNearbyExploration();coordinateAnchor=coords;nearbyRadius.value='0';syncSiteRadiusState();
+  endNearbyExploration();resetRouteDestination(null);coordinateAnchor=coords;nearbyRadius.value='0';syncSiteRadiusState();
   if(nearbyMode!=='site')setNearbyMode('site');showCoordinateAnchor();
 }
 function search(){
@@ -668,7 +668,7 @@ function search(){
   matches.forEach((s,i)=>{const p=s.properties,b=document.createElement('button');b.type='button';b.className='site-result';
     const name=document.createElement('strong');name.textContent=idOf(s)+' — '+clean(p['Site Name']);b.append(name,carrierBadge(s));
     if(clean(p['Site Address'])){const address=document.createElement('span');address.className='result-address';address.textContent=clean(p['Site Address']);b.append(address)}
-    b.setAttribute('role','option');b.setAttribute('aria-selected','false');b.addEventListener('click',()=>{q.blur();endNearbyExploration();clearCoordinateAnchor();choose(s)});results.append(b);
+    b.setAttribute('role','option');b.setAttribute('aria-selected','false');b.addEventListener('click',()=>{q.blur();endNearbyExploration();clearCoordinateAnchor();choose(s);resetRouteDestination(s)});results.append(b);
   });
 }
 q.setAttribute('autocomplete','off');q.setAttribute('aria-label','Search by Site ID, site name or address');
@@ -807,19 +807,38 @@ let cachedRoute=null,cachedRouteDistance=0,cachedRouteTown='',cachedRouteOrigin=
 const routeStops=document.getElementById('routeStops'),routeSummary=document.getElementById('routeSummary'),routeTotal=document.getElementById('routeTotal'),copyRoute=document.getElementById('copyRoute');
 let routeLink='',routeDraftVersion=0;
 function stageRoute(){routeDraftVersion++;routeLink='';routeSummary.hidden=true;routeStops.querySelectorAll('.route-leg').forEach(e=>e.textContent='');}
-function addRouteStop(value=''){
- if(routeStops.children.length>=12)return;
- const row=document.createElement('div');row.className='route-stop';
- const leg=document.createElement('small');leg.className='route-leg';
- const line=document.createElement('div');line.className='route-stop-line';
- const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=value;input.setAttribute('aria-label','Route destination');input.title='Site ID, name, address or coordinates';
- const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove stop');
- input.addEventListener('input',stageRoute);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}});
- remove.addEventListener('click',()=>{row.remove();if(!routeStops.children.length)addRouteStop();stageRoute()});
- line.append(input,remove);row.append(leg,line);routeStops.append(row);return input;
+let routeAnchor=null;
+const routeSelections=new WeakMap();
+function routeSiteMatches(raw){
+ const term=fold(raw),normalized=fold(normalizeId(raw));if(!term||parseCoordinates(raw))return [];
+ return sites.map(site=>{const id=fold(idOf(site)),name=fold(site.properties['Site Name']),address=fold(site.properties['Site Address']);return {site,rank:id===normalized||id===term?5:id.startsWith(normalized)||id.startsWith(term)?4:name.startsWith(term)?3:id.includes(term)||name.includes(term)?2:address.includes(term)?1:0};}).filter(x=>x.rank).sort((a,b)=>b.rank-a.rank||idOf(a.site).localeCompare(idOf(b.site))).slice(0,12).map(x=>x.site);
 }
-addRouteStop();
+function routeSiteLabel(site){return idOf(site)+' — '+(clean(site.properties['Site Name'])||'Unnamed site');}
+function displayRouteSite(input,site){input.value=routeSiteLabel(site);input.title=input.value;input.classList.add('route-selected-site');routeSelections.set(input,{value:input.value,site});}
+function clearRouteSiteDisplay(input){routeSelections.delete(input);input.classList.remove('route-selected-site');input.title=q.placeholder;}
+function pickRouteSite(input,site){displayRouteSite(input,site);stageRoute();}
+function showRouteSiteMatches(input,list,chooseSite){
+ const found=routeSiteMatches(input.value);list.replaceChildren();
+ found.forEach(site=>{const button=document.createElement('button');button.type='button';button.className='nearby-suggestion';const code=document.createElement('strong'),name=document.createElement('span');code.className='route-suggestion-code';name.className='route-suggestion-name';code.textContent=idOf(site);name.textContent=clean(site.properties['Site Name'])||'Unnamed site';button.classList.add('route-site-option');button.title=routeSiteLabel(site);button.append(code,name);button.addEventListener('click',()=>{chooseSite(site);list.hidden=true;input.setAttribute('aria-expanded','false');input.blur();});list.append(button);});
+ list.hidden=!found.length;input.setAttribute('aria-expanded',String(!!found.length));return found.length;
+}
+function addRouteStop(value='',final=false){
+ if(routeStops.children.length>=12)return;
+ const row=document.createElement('div');row.className='route-stop';row.dataset.final=String(final);
+ const leg=document.createElement('small');leg.className='route-leg';
+ const label=document.createElement('label');label.className='route-field-label';label.textContent=final?'Final destination':'Stop';
+ const line=document.createElement('div');line.className='route-stop-line';
+ const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=value;input.setAttribute('aria-label',label.textContent);input.title=q.placeholder;input.setAttribute('aria-expanded','false');
+ const list=document.createElement('div');list.className='route-site-suggestions';list.hidden=true;
+ input.addEventListener('input',()=>{clearRouteSiteDisplay(input);stageRoute();showRouteSiteMatches(input,list,site=>pickRouteSite(input,site));});
+ input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();list.hidden=true;input.setAttribute('aria-expanded','false');input.blur();}});
+ line.append(input);if(!final){const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove stop');remove.addEventListener('click',()=>{row.remove();stageRoute()});line.append(remove);}
+ row.append(leg,label,line,list);routeStops.insertBefore(row,final?null:routeStops.querySelector('[data-final="true"]'));return input;
+}
+function resetRouteDestination(site){routeAnchor=site;routeStops.replaceChildren();const input=addRouteStop('',true);if(site)pickRouteSite(input,site);else stageRoute();}
+addRouteStop('',true);
 document.getElementById('addRouteStop').addEventListener('click',()=>{const input=addRouteStop();if(input){stageRoute();input.focus()}});
+document.addEventListener('pointerdown',e=>{routeStops.querySelectorAll('.route-stop').forEach(row=>{if(!row.contains(e.target)){row.querySelector('.route-site-suggestions').hidden=true;row.querySelector('input').setAttribute('aria-expanded','false');}})});
 copyRoute.addEventListener('click',()=>{if(routeLink)copyValue(routeLink,copyRoute)});
 function routeInputs(){return [...routeStops.querySelectorAll('input')];}
 function sitePoint(s){return {point:[s.geometry.coordinates[1],s.geometry.coordinates[0]],label:idOf(s),site:s};}
@@ -834,7 +853,7 @@ async function resolveRoutePoint(raw){
 }
 // Compact, self-contained URL: ordered site IDs or coordinates, corridor in metres.
 function routeURL(points,radius){const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('r',[radius,...points.map(p=>p.site&&sites.filter(s=>idOf(s)===idOf(p.site)).length===1?idOf(p.site):p.point.map(n=>n.toFixed(6)).join(','))].join('~'));return url.href;}
-async function restoreRoute(raw){const parts=raw.split('~'),radius=Number(parts.shift());if(!Number.isInteger(radius)||radius<0||radius>5000||parts.length<2||parts.length>13||parts.some(v=>!parseCoordinates(v)&&!sites.some(s=>idOf(s)===v)))throw Error('Invalid route link.');setNearbyMode('settlement');setNearbyPanelOpen(true);nearbyRouteRadius.value=String(radius);nearbyRouteRadiusValue.textContent=routeRadiusLabel();nearbyPlace.value=parts.shift();townSuggestion=null;routeStops.replaceChildren();parts.forEach(v=>addRouteStop(v));await runNearbySearch();}
+async function restoreRoute(raw){const parts=raw.split('~'),radius=Number(parts.shift());if(!Number.isInteger(radius)||radius<0||radius>5000||parts.length<2||parts.length>13||parts.some(v=>!parseCoordinates(v)&&!sites.some(s=>idOf(s)===v)))throw Error('Invalid route link.');setNearbyMode('settlement');setNearbyPanelOpen(true);nearbyRouteRadius.value=String(radius);nearbyRouteRadiusValue.textContent=routeRadiusLabel();clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value=parts.shift();townSuggestion=null;routeStops.replaceChildren();parts.forEach((v,i)=>addRouteStop(v,i===parts.length-1));await runNearbySearch();}
 const nearbyModeButtons=[...document.querySelectorAll('[data-nearby-mode]')];
 const nearbyHighlightLayer=L.layerGroup().addTo(map);
 const nearbyShapeLayer=L.layerGroup().addTo(map);
@@ -864,7 +883,7 @@ function setNearbyMode(mode){
  document.getElementById('nearbyFind').hidden=mode==='site';
  nearbyModeButtons.forEach(button=>{const active=button.dataset.nearbyMode===mode;button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active));});
  clearNearby(false);
- if(mode==='settlement'&&selected&&!routeInputs().some(i=>i.value.trim()))routeInputs()[0].value=idOf(selected);
+ if(mode==='settlement'&&selected&&!routeAnchor&&!routeInputs().at(-1).value.trim())resetRouteDestination(selected);
  if(mode!=='site'){nearbyRadius.value='0';}
  syncSiteRadiusState();
  nearbyStatus.textContent=mode==='site'?'Move the radius slider to find sites.':'Enter a starting location and destination, then find sites along the route.';
@@ -935,12 +954,12 @@ async function runNearbySearch(){
  const findButton=document.getElementById('nearbyFind');findButton.disabled=true;
  try{
   if(routeMode){
-   const query=nearbyPlace.value.trim(),values=routeInputs().map(i=>i.value.trim()).filter(Boolean);
-   if(!query||!values.length)throw Error('Enter a starting location and at least one destination.');
+   const query=nearbyPlace.value.trim(),inputs=routeInputs().filter(i=>i.value.trim());
+   if(!query||!routeInputs().at(-1).value.trim())throw Error('Enter a starting location and at least one destination.');
    nearbyStatus.textContent='Finding driving route…';
-   points.push(townSuggestion&&townSuggestion.query===query?{point:[townSuggestion.lat,townSuggestion.lon],label:townSuggestion.label}:await resolveRoutePoint(query));
-   for(const value of values){if(token!==nearbyRequest||draft!==routeDraftVersion)return;points.push(await resolveRoutePoint(value));}
-   origin=points[0].point;originLabel=points[0].label;sessionAnchor=points.at(-1).site||null;
+   const startChoice=routeSelections.get(nearbyPlace);points.push(startChoice?.value===query?sitePoint(startChoice.site):townSuggestion&&townSuggestion.query===query?{point:[townSuggestion.lat,townSuggestion.lon],label:townSuggestion.label}:await resolveRoutePoint(query));
+   for(const input of inputs){if(token!==nearbyRequest||draft!==routeDraftVersion)return;const choice=routeSelections.get(input);points.push(choice?.value===input.value?sitePoint(choice.site):await resolveRoutePoint(input.value));}
+   if(points[0].site)displayRouteSite(nearbyPlace,points[0].site);inputs.forEach((input,i)=>{if(points[i+1].site)displayRouteSite(input,points[i+1].site);});origin=points[0].point;originLabel=points[0].label;sessionAnchor=routeAnchor||points.at(-1).site||null;
    const url='https://router.project-osrm.org/route/v1/driving/'+points.map(p=>p.point.slice().reverse().join(',')).join(';')+'?overview=full&geometries=geojson&steps=true';
    const response=await fetch(url);if(!response.ok)throw Error('Driving-route service unavailable. Try again later.');
    const data=await response.json();if(token!==nearbyRequest||draft!==routeDraftVersion)return;
@@ -970,7 +989,7 @@ async function runNearbySearch(){
    legs.forEach((leg,i)=>{const label=nearbyDistanceLabel(leg.distance/1000);rows[i].querySelector('.route-leg').textContent=label;
     const steps=leg.steps||[];let remaining=leg.distance/2,mid=null;for(const step of steps){if(remaining<=step.distance){const coords=step.geometry?.coordinates||[];const c=coords[Math.min(coords.length-1,Math.floor((remaining/(step.distance||1))*coords.length))];if(c)mid=[c[1],c[0]];break;}remaining-=step.distance;}
     if(mid)L.marker(mid,{interactive:false,icon:L.divIcon({className:'route-map-distance',html:label,iconSize:[80,20],iconAnchor:[40,10]})}).addTo(nearbyShapeLayer);
-   });routeTotal.textContent='Total: '+nearbyDistanceLabel(routeDistance);routeLink=routeURL(points,Number(nearbyRouteRadius.value));routeSummary.hidden=false;
+   });routeTotal.textContent=nearbyDistanceLabel(routeDistance);routeLink=routeURL(points,Number(nearbyRouteRadius.value));routeSummary.hidden=false;
   }
   else if(radius>0)L.circle(origin,{radius:radius*1000,color:'#0284c7',weight:1.5,fillColor:'#38bdf8',fillOpacity:.07}).addTo(nearbyShapeLayer);
   
@@ -1082,8 +1101,9 @@ async function fetchTownSuggestions(query,sequence){
  }catch(error){if(error.name!=='AbortError')hideTownSuggestions()}
 }
 nearbyPlace.addEventListener('input',()=>{
- stageRoute();townSuggestion=null;settlementAutoLabel='';clearTimeout(townTimer);townAbort?.abort();
+ clearRouteSiteDisplay(nearbyPlace);stageRoute();townSuggestion=null;settlementAutoLabel='';clearTimeout(townTimer);townAbort?.abort();
  const query=nearbyPlace.value.trim();const sequence=++townSequence;hideTownSuggestions();
+ if(showRouteSiteMatches(nearbyPlace,nearbySuggestions,site=>{pickRouteSite(nearbyPlace,site);townSuggestion={query:nearbyPlace.value,label:idOf(site),lat:site.geometry.coordinates[1],lon:site.geometry.coordinates[0]};}))return;
  if(query.length>=3)townTimer=setTimeout(()=>fetchTownSuggestions(query,sequence),350);
 });
 nearbyPlace.addEventListener('keydown',event=>{
@@ -1104,7 +1124,7 @@ nearbyHomeButton.addEventListener('click',async()=>{
  townSequence++;
  hideTownSuggestions();
  townSuggestion={query:'Home',label:'Main location',...HOME_ORIGIN};
- nearbyPlace.value='Home';routeStops.replaceChildren();addRouteStop(idOf(selected));stageRoute();
+ clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value='Home';resetRouteDestination(routeAnchor||selected);stageRoute();
  nearbyPlace.blur();
  nearbyHomeButton.disabled=true;
  try{await runNearbySearch()}finally{nearbyHomeButton.disabled=false}
@@ -1214,7 +1234,7 @@ scheduleSatelliteCheck();
   const linkedId=normalizeId(new URLSearchParams(window.location.search).get('site')||'');
   const linkedRoute=new URLSearchParams(location.search).get('r');
   if(linkedRoute){try{await restoreRoute(linkedRoute)}catch(e){nearbyStatus.textContent=e.message;setNearbyPanelOpen(true);}}
-  else if(linkedId){const linkedSite=sites.find(s=>idOf(s)===linkedId);if(linkedSite){choose(linkedSite);const [lon,lat]=linkedSite.geometry.coordinates;map.setView([lat,lon],15);}}
+  else if(linkedId){const linkedSite=sites.find(s=>idOf(s)===linkedId);if(linkedSite){choose(linkedSite);resetRouteDestination(linkedSite);const [lon,lat]=linkedSite.geometry.coordinates;map.setView([lat,lon],15);}}
 }catch(e){status.textContent='Loading error: '+e.message+' — run through a local web server (not file://).';console.error(e)}})();
 
 loadAzmSiteUpdateConfig();
