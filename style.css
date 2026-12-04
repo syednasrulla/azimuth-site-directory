@@ -548,3 +548,7 @@ html,body{height:100%;overflow:hidden}
 /* Keep combined results in normal flow so narrow/short panels can scroll. */
 .nearby-place-input .nearby-suggestions{position:static;margin-top:4px;box-shadow:none;max-height:min(230px,34dvh)}
 .route-site-option .carrier-badge{flex:none;margin-left:auto}
+
+/* Pointer-based route reordering; only the grip suppresses touch scrolling. */
+.nearby-place-input{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.nearby-place-input #nearbyPlace{flex:1;min-width:0;width:0}.nearby-place-input .nearby-suggestions{flex:0 0 100%;box-sizing:border-box}
+.route-grip,.route-stop-line .route-grip{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;min-width:28px;min-height:36px;padding:0;border:0;background:transparent;color:#64748b;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.route-grip.is-dragging{cursor:grabbing;color:#155f98}.route-grip:focus-visible{outline:2px solid #2563eb;outline-offset:1px}.route-drop-before{box-shadow:0 -2px #155f98}.route-drop-after{box-shadow:0 2px #155f98}@media(pointer:coarse){.route-grip,.route-stop-line .route-grip{width:44px;min-width:44px;min-height:44px}}
