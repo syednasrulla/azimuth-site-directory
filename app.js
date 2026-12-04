@@ -555,6 +555,7 @@ function resetSelectedSiteScroll(){
 function choose(s){
   if(updateDraft && updateDraft.site!==s)updateDraft=null;
   destroyPreview();
+  if(nearbyMobileQuery.matches&&!nearbyActive&&s!==routeAnchor&&!coordinateAnchor)resetRouteDestination(s);
   selected=s;const p=s.properties,[lon,lat]=s.geometry.coordinates;
   q.value=idOf(s);results.replaceChildren();matches=[];activeIndex=-1;
   status.textContent='';
@@ -754,7 +755,10 @@ function setNearbyPanelOpen(open){
  nearbyToggle.title=nearbyPanelOpen?'Close Nearby Site Finder':'Open Nearby Site Finder';
  nearbyToggle.setAttribute('aria-label',nearbyToggle.title);
 }
-nearbyToggle.addEventListener('click',()=>setNearbyPanelOpen(!nearbyPanelOpen));
+nearbyToggle.addEventListener('click',()=>{
+ if(!nearbyPanelOpen){const site=coordinateAnchor?null:selected;if(site!==routeAnchor){resetNearbyFinder(site);}}
+ setNearbyPanelOpen(!nearbyPanelOpen);
+});
 function layoutNearbyFinder(){
  const mobile=nearbyMobileQuery.matches;
  const slot=mobile?nearbyMobileSlot:nearbyDesktopSlot;
@@ -805,7 +809,8 @@ const nearbySuggestions=document.getElementById('nearbySuggestions');
 let cachedRoute=null;
 const routeStops=document.getElementById('routeStops'),routeSummary=document.getElementById('routeSummary'),routeTotal=document.getElementById('routeTotal'),copyRoute=document.getElementById('copyRoute');
 let routeLink='',routeDraftVersion=0;
-function stageRoute(){routeDraftVersion++;routeLink='';routeSummary.hidden=true;routeStops.querySelectorAll('.route-leg').forEach(e=>e.textContent='');}
+function stageRoute(){routeDraftVersion++;routeLink='';routeSummary.hidden=true;routeTotal.textContent='';routeStops.querySelectorAll('.route-leg').forEach(e=>e.textContent='');numberRoutePoints();}
+function numberRoutePoints(){let n=1;for(const row of routeStops.children){const final=row.dataset.final==='true';row.querySelector('.route-field-label').textContent=(++n)+' · '+(final?'Final destination':'Stop '+(n-1));}}
 let routeAnchor=null;
 const routeSelections=new WeakMap();
 let routeIndexSource=null,routeIndex=[];
@@ -866,7 +871,7 @@ function beginRouteDrag(e,input,handle){
 }
 nearbyPlace.before(routeHandle(nearbyPlace));
 function resetRouteDestination(site){routeAnchor=site;for(const row of routeStops.children)closeRouteSuggestions(row.querySelector('input'),row.querySelector('.route-site-suggestions'));routeStops.replaceChildren();const input=addRouteStop('',true);if(site)pickRouteSite(input,site);else stageRoute();}
-addRouteStop('',true);
+addRouteStop('',true);numberRoutePoints();
 document.getElementById('addRouteStop').addEventListener('click',()=>{const input=addRouteStop();if(input){stageRoute();input.focus()}});
 document.addEventListener('pointerdown',e=>{routeStops.querySelectorAll('.route-stop').forEach(row=>{if(!row.contains(e.target)){closeRouteSuggestions(row.querySelector('input'),row.querySelector('.route-site-suggestions'));}})});
 copyRoute.addEventListener('click',()=>{if(routeLink)copyValue(routeLink,copyRoute)});
@@ -924,7 +929,7 @@ function setNearbyMode(mode){
  document.getElementById('nearbyFind').hidden=mode==='site';
  nearbyModeButtons.forEach(button=>{const active=button.dataset.nearbyMode===mode;button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active));});
  clearNearby(false);
- if(mode==='settlement'&&selected&&!coordinateAnchor&&!routeAnchor)resetRouteDestination(selected);
+ 
  if(mode!=='site'){nearbyRadius.value='0';}
  syncSiteRadiusState();
  nearbyStatus.textContent=mode==='site'?'Move the radius slider to find sites.':'Enter a starting location to find sites along the route to the selected site.';
@@ -997,7 +1002,8 @@ async function runNearbySearch(){
  try{
   if(routeMode){
    stageRoute();draft=routeDraftVersion;
-   const query=nearbyPlace.value.trim(),inputs=routeInputs().filter(i=>!i.disabled&&i.value.trim());
+   const query=nearbyPlace.value.trim(),inputs=routeInputs().filter(i=>!i.disabled);
+   if(inputs.some(i=>!i.value.trim()))throw Error('Fill or remove empty intermediate stops.');
    if(!query||!routeAnchor)throw Error('Select a destination site and enter a starting location.');
    nearbyStatus.textContent='Finding driving route…';
    points.push(await resolveRouteInput(nearbyPlace));
@@ -1032,9 +1038,9 @@ async function runNearbySearch(){
   if(route){L.polyline(route,{color:'#397aab',weight:4,opacity:.8}).addTo(nearbyShapeLayer);
    points.forEach((p,i)=>L.circleMarker(p.point,{radius:5,color:'#fff',weight:1.5,fillColor:'#397aab',fillOpacity:1}).bindTooltip(String(i+1)).addTo(nearbyShapeLayer));
    const rows=[...routeStops.children].filter(row=>row.querySelector('input').value.trim());
-   legs.forEach((leg,i)=>{const label=nearbyDistanceLabel(leg.distance/1000);rows[i].querySelector('.route-leg').textContent=label;
+   legs.forEach((leg,i)=>{const label=nearbyDistanceLabel(leg.distance/1000);rows[i].querySelector('.route-leg').textContent='↓  '+label+' driving';
     const steps=leg.steps||[];let remaining=leg.distance/2,mid=null;for(const step of steps){if(remaining<=step.distance){const coords=step.geometry?.coordinates||[];const c=coords[Math.min(coords.length-1,Math.floor((remaining/(step.distance||1))*coords.length))];if(c)mid=[c[1],c[0]];break;}remaining-=step.distance;}
-    if(mid)L.marker(mid,{interactive:false,icon:L.divIcon({className:'route-map-distance',html:label,iconSize:[80,20],iconAnchor:[40,10]})}).addTo(nearbyShapeLayer);
+    if(mid)L.marker(mid,{interactive:false,icon:L.divIcon({className:'route-map-distance',html:label,iconSize:[112,32],iconAnchor:[56,16]})}).addTo(nearbyShapeLayer);
    });routeTotal.textContent=nearbyDistanceLabel(routeDistance);routeLink=routeURL(points,Number(nearbyRouteRadius.value));routeSummary.hidden=false;
   }
   else if(radius>0)L.circle(origin,{radius:radius*1000,color:'#0284c7',weight:1.5,fillColor:'#38bdf8',fillOpacity:.07}).addTo(nearbyShapeLayer);
@@ -1132,25 +1138,26 @@ document.addEventListener('pointerdown',event=>{if(!nearbyPlace.contains(event.t
 
 nearbyHomeButton.addEventListener('click',async()=>{
  if(nearbyMode!=='settlement')return;
- if(!selected||coordinateAnchor){
+ if(!routeAnchor){
   nearbyStatus.textContent='Select a destination site first.';
   return;
  }
  hideTownSuggestions();
- clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value='Home';routeSelections.set(nearbyPlace,{value:'Home',location:{point:[HOME_ORIGIN.lat,HOME_ORIGIN.lon],label:'Main location'}});resetRouteDestination(routeAnchor||selected);stageRoute();
+ clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value='Home';routeSelections.set(nearbyPlace,{value:'Home',location:{point:[HOME_ORIGIN.lat,HOME_ORIGIN.lon],label:'Main location'}});resetRouteDestination(routeAnchor);stageRoute();
  nearbyPlace.blur();
  nearbyHomeButton.disabled=true;
  try{await runNearbySearch()}finally{nearbyHomeButton.disabled=false}
 });
 nearbyModeButtons.forEach(button=>button.addEventListener('click',()=>setNearbyMode(button.dataset.nearbyMode)));
 document.getElementById('nearbyFind').addEventListener('click',()=>{hideTownSuggestions();for(const row of routeStops.children)closeRouteSuggestions(row.querySelector('input'),row.querySelector('.route-site-suggestions'));nearbyPlace.blur();runNearbySearch()});
-document.getElementById('nearbyClear').addEventListener('click',()=>{
+function resetNearbyFinder(site=null){
  clearTimeout(radiusSearchTimer);cancelAnimationFrame(radiusFrame);hideTownSuggestions();
  clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value='';nearbyRadius.value='0';syncSiteRadiusState();
  nearbyRouteRadius.value=nearbyRouteRadius.defaultValue;nearbyRouteRadiusValue.textContent=routeRadiusLabel();
- resetRouteDestination(routeAnchor||(!coordinateAnchor?selected:null));clearNearby(false);
- nearbyStatus.textContent=nearbyMode==='site'?'Move the radius slider to find sites.':'Enter a starting location to find sites along the route.';
-});
+ resetRouteDestination(site);clearNearby(false);
+ nearbyStatus.textContent=site?'Enter a starting location to find sites along the route.':'Cleared. Select a site again or reopen the finder to set a destination.';
+}
+document.getElementById('nearbyClear').addEventListener('click',()=>resetNearbyFinder());
 
 
 // Satellite uses only sources with permission for commercial informational use.
