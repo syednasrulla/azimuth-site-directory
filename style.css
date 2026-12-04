@@ -543,3 +543,8 @@ html,body{height:100%;overflow:hidden}
 .route-suggestion-code{flex:0 0 auto;font-size:12px;font-weight:650;white-space:nowrap}
 .route-suggestion-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#53657a;font-size:12px}
 .nearby-suggestion.route-site-option:focus-visible .route-suggestion-name{white-space:normal;overflow-wrap:anywhere}
+.route-match-heading{font-size:11px;font-weight:600;color:#53657a;padding:6px 8px 3px;background:#f5f7fa}.route-stop-line input[readonly]{background:#f4f6f8;color:#334155;cursor:default;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.route-site-suggestions[hidden],.nearby-suggestions[hidden]{display:none!important}.route-site-suggestions{max-height:min(180px,32dvh)}
+
+/* Keep combined results in normal flow so narrow/short panels can scroll. */
+.nearby-place-input .nearby-suggestions{position:static;margin-top:4px;box-shadow:none;max-height:min(230px,34dvh)}
+.route-site-option .carrier-badge{flex:none;margin-left:auto}
