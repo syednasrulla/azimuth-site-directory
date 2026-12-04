@@ -830,7 +830,7 @@ function addRouteStop(value='',final=false){
  const leg=document.createElement('small');leg.className='route-leg';
  const label=document.createElement('label');label.className='route-field-label';label.textContent=final?'Final destination':'Stop';
  const line=document.createElement('div');line.className='route-stop-line';
- const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=value;input.setAttribute('aria-label',label.textContent);input.title=q.placeholder;input.readOnly=final;input.setAttribute('aria-expanded','false');
+ const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=value;input.setAttribute('aria-label',label.textContent);input.title=q.placeholder;input.readOnly=final;input.disabled=final;input.setAttribute('aria-expanded','false');
  const list=document.createElement('div');list.className='route-site-suggestions';list.hidden=true;
  if(!final)bindRouteAutocomplete(input,list);
  line.append(input);if(!final){const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove stop');remove.addEventListener('click',()=>{closeRouteSuggestions(input,list);row.remove();stageRoute()});line.append(remove);}
@@ -968,11 +968,12 @@ async function runNearbySearch(){
  try{
   if(routeMode){
    stageRoute();draft=routeDraftVersion;
-   const query=nearbyPlace.value.trim(),inputs=routeInputs().filter(i=>i.value.trim());
-   if(!query||!routeAnchor||!routeInputs().at(-1).value.trim())throw Error('Select a destination site and enter a starting location.');
+   const query=nearbyPlace.value.trim(),inputs=routeInputs().filter(i=>!i.disabled&&i.value.trim());
+   if(!query||!routeAnchor)throw Error('Select a destination site and enter a starting location.');
    nearbyStatus.textContent='Finding driving route…';
    points.push(await resolveRouteInput(nearbyPlace));
-   for(const input of inputs){if(token!==nearbyRequest||draft!==routeDraftVersion)return;points.push(input.readOnly?sitePoint(routeAnchor):await resolveRouteInput(input));}
+   for(const input of inputs){if(token!==nearbyRequest||draft!==routeDraftVersion)return;points.push(await resolveRouteInput(input));}
+   points.push(sitePoint(routeAnchor));
    if(token!==nearbyRequest||draft!==routeDraftVersion)return;
    if(points[0].site)displayRouteSite(nearbyPlace,points[0].site);inputs.forEach((input,i)=>{if(points[i+1].site)displayRouteSite(input,points[i+1].site);});origin=points[0].point;originLabel=points[0].label;sessionAnchor=routeAnchor||points.at(-1).site||null;
    const url='https://router.project-osrm.org/route/v1/driving/'+points.map(p=>p.point.slice().reverse().join(',')).join(';')+'?overview=full&geometries=geojson&steps=true';
