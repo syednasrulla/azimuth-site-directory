@@ -810,7 +810,7 @@ const nearbySuggestions=document.getElementById('nearbySuggestions');
 let cachedRoute=null,routeFetch=null,cancelRouteDrag=null;
 const routeStops=document.getElementById('routeStops'),routeSummary=document.getElementById('routeSummary'),routeTotal=document.getElementById('routeTotal'),copyRoute=document.getElementById('copyRoute');
 let routeLink='',routeDraftVersion=0;
-function stageRoute(){routeDraftVersion++;routeLink='';routeSummary.hidden=true;routeTotal.textContent='';routeStops.querySelectorAll('.route-leg').forEach(e=>e.textContent='');numberRoutePoints();}
+function stageRoute(){highlightRoutePoint(null);routeDraftVersion++;routeLink='';routeSummary.hidden=true;routeTotal.textContent='';routeStops.querySelectorAll('.route-leg').forEach(e=>e.textContent='');numberRoutePoints();}
 function numberRoutePoints(){let n=1;for(const row of routeStops.children){const final=row.dataset.final==='true';row.querySelector('.route-field-label').textContent=(++n)+' · '+(final?'Final destination':'Stop '+(n-1));}}
 let routeAnchor=null, awaitingNearbyDestination=false;
 function acceptNearbyDestination(site){
@@ -846,7 +846,7 @@ function addRouteStop(value='',final=false){
  const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=value;input.setAttribute('aria-label',label.textContent);input.title=q.placeholder;input.readOnly=final;input.disabled=final;input.setAttribute('aria-expanded','false');
  const list=document.createElement('div');list.className='route-site-suggestions';list.hidden=true;
  if(!final)bindRouteAutocomplete(input,list);
- line.append(input);if(!final){const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove stop');remove.addEventListener('click',()=>{closeRouteSuggestions(input,list);row.remove();stageRoute()});line.append(remove);line.prepend(routeHandle(input));}
+ line.append(input);bindRoutePointHover(line,input);if(!final){const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove stop');remove.addEventListener('click',()=>{closeRouteSuggestions(input,list);row.remove();stageRoute()});line.append(remove);line.prepend(routeHandle(input));}
  row.append(leg,label,line,list);routeStops.insertBefore(row,final?null:routeStops.querySelector('[data-final="true"]'));return input;
 }
 function movableRouteInputs(){return [nearbyPlace,...routeStops.querySelectorAll('.route-stop[data-final="false"] input')];}
@@ -878,6 +878,7 @@ function beginRouteDrag(e,input,handle){
  cancelRouteDrag=()=>finish({pointerId:id,type:"pointercancel"});handle.setPointerCapture(id);handle.classList.add('is-dragging');handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',finish);handle.addEventListener('lostpointercapture',finish);frame=requestAnimationFrame(tick);
 }
 nearbyPlace.before(routeHandle(nearbyPlace));
+bindRoutePointHover(nearbyPlace.parentElement,nearbyPlace);
 function resetRouteDestination(site){routeAnchor=site;for(const row of routeStops.children)closeRouteSuggestions(row.querySelector('input'),row.querySelector('.route-site-suggestions'));routeStops.replaceChildren();const input=addRouteStop('',true);if(site)pickRouteSite(input,site);else stageRoute();}
 addRouteStop('',true);numberRoutePoints();
 document.getElementById('addRouteStop').addEventListener('click',()=>{const input=addRouteStop();if(input){stageRoute();input.focus()}});
@@ -911,13 +912,23 @@ async function restoreRoute(raw){
 const nearbyModeButtons=[...document.querySelectorAll('[data-nearby-mode]')];
 const nearbyHighlightLayer=L.layerGroup().addTo(map);
 const nearbyShapeLayer=L.layerGroup().addTo(map);
+const nearbyHoverPane=map.createPane('nearbyHoverPane');
+nearbyHoverPane.style.zIndex='660';nearbyHoverPane.style.pointerEvents='none';
 const nearbyHoverLayer=L.layerGroup().addTo(map);
-function highlightCorridorSite(site){
+function highlightRoutePoint(point){
  nearbyHoverLayer.clearLayers();
- if(!site||!nearbyActive||nearbyMode!=='settlement')return;
- const [lon,lat]=site.geometry.coordinates;
- L.circleMarker([lat,lon],{radius:18,color:'#fff',weight:7,fill:false,interactive:false}).addTo(nearbyHoverLayer).bringToFront();
- L.circleMarker([lat,lon],{radius:18,color:'#e68a00',weight:4,fill:false,interactive:false}).addTo(nearbyHoverLayer).bringToFront();
+ if(!point||!point.every(Number.isFinite))return;
+ L.circleMarker(point,{pane:'nearbyHoverPane',radius:19,color:'#fff',weight:8,fill:false,interactive:false}).addTo(nearbyHoverLayer);
+ L.circleMarker(point,{pane:'nearbyHoverPane',radius:19,color:'#e68a00',weight:4,fillColor:'#ffb000',fillOpacity:.22,interactive:false}).addTo(nearbyHoverLayer);
+}
+function highlightCorridorSite(site){highlightRoutePoint(site?sitePoint(site).point:null);}
+function bindRoutePointHover(row,input){
+ row.addEventListener('mouseenter',()=>{
+  const choice=routeSelections.get(input);
+  const point=choice?.value===input.value?(choice.site?sitePoint(choice.site).point:choice.location?.point):parseCoordinates(input.value);
+  highlightRoutePoint(point);
+ });
+ row.addEventListener('mouseleave',()=>highlightRoutePoint(null));
 }
 let nearbyMode='site',nearbyActive=false,nearbyFound=[],nearbyOrigin=null,nearbyOriginLabel='',nearbyRequest=0;
 const radians=n=>n*Math.PI/180;
@@ -1072,8 +1083,8 @@ async function runNearbySearch(){
    const distance=document.createElement('span');distance.className='nearby-distance';distance.textContent=nearbyDistanceLabel(km)+(route?' off route':'');
    b.append(label,distance);
    if(route){
-    b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')highlightCorridorSite(s);});
-    b.addEventListener('pointerleave',()=>highlightCorridorSite(null));
+    b.addEventListener('mouseenter',()=>highlightCorridorSite(s));
+    b.addEventListener('mouseleave',()=>highlightCorridorSite(null));
     b.addEventListener('focus',()=>{if(b.matches(':focus-visible'))highlightCorridorSite(s);});
     b.addEventListener('blur',()=>highlightCorridorSite(null));
    }
