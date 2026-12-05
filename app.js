@@ -644,7 +644,7 @@ function showCoordinateAnchor(){
 }
 function textCoordinate(tag,value){const el=document.createElement(tag);el.textContent=value;return el;}
 function selectCoordinates(coords){
-  endNearbyExploration();resetRouteDestination(null);coordinateAnchor=coords;nearbyRadius.value='0';syncSiteRadiusState();
+  endNearbyExploration();awaitingNearbyDestination=false;resetRouteDestination(null);coordinateAnchor=coords;nearbyRadius.value='0';syncSiteRadiusState();
   if(nearbyMode!=='site')setNearbyMode('site');showCoordinateAnchor();
 }
 function search(){
@@ -815,9 +815,7 @@ function numberRoutePoints(){let n=1;for(const row of routeStops.children){const
 let routeAnchor=null, awaitingNearbyDestination=false;
 function acceptNearbyDestination(site){
  if(awaitingNearbyDestination||!routeAnchor||(!nearbyPanelOpen&&!nearbyMobileQuery.matches)){
-  const afterClear=awaitingNearbyDestination;
   awaitingNearbyDestination=false;resetRouteDestination(site);
-  if(afterClear&&(nearbyPanelOpen||nearbyMobileQuery.matches))setNearbyMode('settlement');
  }
 }
 const routeSelections=new WeakMap();
@@ -950,6 +948,7 @@ function syncSiteRadiusState(){
  nearbyRadius.setAttribute('aria-valuetext',active?radiusLabel():'Not active; move slider to find nearby sites');
 }
 function setNearbyMode(mode){
+ clearTimeout(radiusSearchTimer);cancelAnimationFrame(radiusFrame);
  nearbyMode=mode;
  hideTownSuggestions();for(const row of routeStops.children)closeRouteSuggestions(row.querySelector('input'),row.querySelector('.route-site-suggestions'));
  nearbyPlaceRow.hidden=mode!=='settlement';nearbyRadiusControls.hidden=mode!=='site';
@@ -1017,7 +1016,7 @@ function routeProximity(point,route){
  return {km:best,progress};
 }
 async function runNearbySearch(){
- if(awaitingNearbyDestination){nearbyStatus.textContent='Select a site first.';return}
+ if(awaitingNearbyDestination){nearbyStatus.textContent='Select a site or enter coordinates first.';return}
  if(!sites.length){nearbyStatus.textContent='Site records are still loading.';return}
  const token=++nearbyRequest;let draft=routeDraftVersion;let sessionAnchor=coordinateAnchor?null:selected;
  const routeMode=nearbyMode==='settlement';
@@ -1120,7 +1119,7 @@ function updateNearbyRadius(){
  cancelAnimationFrame(radiusFrame);
  const metres=Number(nearbyRadius.value);
  if(metres===0){clearNearby(false);nearbyStatus.textContent='Move the radius slider to find sites.';return}
- if((!selected&&!coordinateAnchor)||!sites.length){nearbyStatus.textContent='Select a site or enter coordinates first.';return}
+ if(awaitingNearbyDestination||(!selected&&!coordinateAnchor)||!sites.length){nearbyStatus.textContent='Select a site or enter coordinates first.';return}
  const anchor=coordinateAnchor?{geometry:{coordinates:[coordinateAnchor[1],coordinateAnchor[0]]}}:(nearbyOriginalSite||selected);
  radiusFrame=requestAnimationFrame(()=>frameRadiusCircle(anchor,metres));
  radiusSearchTimer=setTimeout(()=>{
@@ -1191,7 +1190,7 @@ function resetNearbyFinder(site=null,fullReset=false){
  clearRouteSiteDisplay(nearbyPlace);nearbyPlace.value='';nearbyRadius.value='0';syncSiteRadiusState();
  nearbyRouteRadius.value=nearbyRouteRadius.defaultValue;nearbyRouteRadiusValue.textContent=routeRadiusLabel();
  resetRouteDestination(site);
- if(fullReset){awaitingNearbyDestination=true;setNearbyMode('site');nearbyHomeButton.disabled=false;nearbyReturn.textContent='';nearbyReturn.removeAttribute('title');nearbyReturn.removeAttribute('aria-label');nearbyResults.scrollTop=0;nearbyFinder.scrollTop=0;}else clearNearby(false);
+ if(fullReset){awaitingNearbyDestination=true;setNearbyMode(nearbyMode);nearbyHomeButton.disabled=false;nearbyReturn.textContent='';nearbyReturn.removeAttribute('title');nearbyReturn.removeAttribute('aria-label');nearbyResults.scrollTop=0;nearbyFinder.scrollTop=0;}else clearNearby(false);
  nearbyStatus.textContent=fullReset?'':site?'Enter a starting location to find sites along the route.':'Cleared. Select a site again or reopen the finder to set a destination.';
 }
 document.getElementById('nearbyClear').addEventListener('click',()=>resetNearbyFinder(null,true));
